@@ -1,10 +1,12 @@
 package utils
 
 import (
+	"bytes"
 	"net"
 
 	. "github.com/onsi/ginkgo"
 	. "github.com/onsi/gomega"
+	"github.com/sirupsen/logrus"
 )
 
 var (
@@ -234,5 +236,31 @@ var _ = Describe("FilterIPFamilies", func() {
 	})
 	It("returns an empty list for empty input", func() {
 		Expect(FilterIPFamilies(nil, true, true)).To(BeEmpty())
+	})
+	It("logs each dropped address at debug level", func() {
+		var out bytes.Buffer
+		oldOut, oldLevel := log.Out, log.GetLevel()
+		defer func() {
+			log.SetOutput(oldOut)
+			log.SetLevel(oldLevel)
+		}()
+		log.SetOutput(&out)
+		log.SetLevel(logrus.DebugLevel)
+
+		FilterIPFamilies(mixed, false, true)
+		Expect(out.String()).To(ContainSubstring("Dropping 192.168.1.99: not in cluster family (single-stack IPv6)"))
+		Expect(out.String()).To(ContainSubstring("Dropping 10.0.0.1: not in cluster family (single-stack IPv6)"))
+		Expect(out.String()).NotTo(ContainSubstring("fd00::"))
+
+		out.Reset()
+		FilterIPFamilies(mixed, true, false)
+		Expect(out.String()).To(ContainSubstring("Dropping fd00::5: not in cluster family (single-stack IPv4)"))
+		Expect(out.String()).To(ContainSubstring("Dropping fd00::6: not in cluster family (single-stack IPv4)"))
+		Expect(out.String()).NotTo(ContainSubstring("192.168.1.99"))
+
+		out.Reset()
+		log.SetLevel(logrus.InfoLevel)
+		FilterIPFamilies(mixed, false, true)
+		Expect(out.String()).To(BeEmpty())
 	})
 })
