@@ -1,10 +1,12 @@
 package utils
 
 import (
+	"bytes"
 	"net"
 
 	. "github.com/onsi/ginkgo"
 	. "github.com/onsi/gomega"
+	"github.com/sirupsen/logrus"
 )
 
 var (
@@ -212,5 +214,53 @@ var _ = Describe("ConvertIpsToStrings", func() {
 		Expect(len(res)).To(Equal(2))
 		Expect(res[0]).To(Equal(sampleV4))
 		Expect(res[1]).To(Equal(sampleV6))
+	})
+})
+
+var _ = Describe("FilterIPFamilies", func() {
+	v4 := net.ParseIP(sampleV4)
+	v6 := net.ParseIP(sampleV6)
+	mixed := []net.IP{v4, v6, net.ParseIP("10.0.0.1"), net.ParseIP("fd00::6")}
+
+	It("keeps only IPv4 addresses", func() {
+		Expect(FilterIPFamilies(mixed, true, false)).To(Equal([]net.IP{v4, net.ParseIP("10.0.0.1")}))
+	})
+	It("keeps only IPv6 addresses", func() {
+		Expect(FilterIPFamilies(mixed, false, true)).To(Equal([]net.IP{v6, net.ParseIP("fd00::6")}))
+	})
+	It("keeps both families in their original order", func() {
+		Expect(FilterIPFamilies(mixed, true, true)).To(Equal(mixed))
+	})
+	It("returns an empty list when no family is requested", func() {
+		Expect(FilterIPFamilies(mixed, false, false)).To(BeEmpty())
+	})
+	It("returns an empty list for empty input", func() {
+		Expect(FilterIPFamilies(nil, true, true)).To(BeEmpty())
+	})
+	It("logs each dropped address at debug level", func() {
+		var out bytes.Buffer
+		oldOut, oldLevel := log.Out, log.GetLevel()
+		defer func() {
+			log.SetOutput(oldOut)
+			log.SetLevel(oldLevel)
+		}()
+		log.SetOutput(&out)
+		log.SetLevel(logrus.DebugLevel)
+
+		FilterIPFamilies(mixed, false, true)
+		Expect(out.String()).To(ContainSubstring("Dropping 192.168.1.99: not in cluster family (single-stack IPv6)"))
+		Expect(out.String()).To(ContainSubstring("Dropping 10.0.0.1: not in cluster family (single-stack IPv6)"))
+		Expect(out.String()).NotTo(ContainSubstring("fd00::"))
+
+		out.Reset()
+		FilterIPFamilies(mixed, true, false)
+		Expect(out.String()).To(ContainSubstring("Dropping fd00::5: not in cluster family (single-stack IPv4)"))
+		Expect(out.String()).To(ContainSubstring("Dropping fd00::6: not in cluster family (single-stack IPv4)"))
+		Expect(out.String()).NotTo(ContainSubstring("192.168.1.99"))
+
+		out.Reset()
+		log.SetLevel(logrus.InfoLevel)
+		FilterIPFamilies(mixed, false, true)
+		Expect(out.String()).To(BeEmpty())
 	})
 })

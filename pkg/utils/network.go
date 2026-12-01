@@ -24,6 +24,23 @@ func IsIPv6(ip net.IP) bool {
 	return strings.Contains(ip.String(), ":")
 }
 
+// FilterIPFamilies keeps addresses of the requested families and logs dropped ones at debug level.
+func FilterIPFamilies(ips []net.IP, ipv4, ipv6 bool) []net.IP {
+	kept := make([]net.IP, 0, len(ips))
+	for _, ip := range ips {
+		if (ipv4 && IsIPv4(ip)) || (ipv6 && IsIPv6(ip)) {
+			kept = append(kept, ip)
+			continue
+		}
+		family := "IPv4"
+		if ipv6 {
+			family = "IPv6"
+		}
+		log.Debugf("Dropping %s: not in cluster family (single-stack %s)", ip, family)
+	}
+	return kept
+}
+
 func IsNetIPv6(network net.IPNet) bool {
 	if IsIPv6(network.IP) {
 		return true
